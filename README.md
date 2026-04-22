@@ -1,29 +1,54 @@
 SwiftCoAP
 =====
-**Updated for Swift 4.2**
 
-**NEW:** Download the Client-Implementation **myCoAP** for iOS/watchOS which builds upon this library: [AppStore-Link](https://itunes.apple.com/de/app/mycoap/id1048383045?mt=8)
-
-This project is an implementation of the "Constrained Application Protocol" (CoAP - RFC 7252) in Swift. It is intended for Clients and Servers.
+This project is an implementation of the "Constrained Application Protocol" (CoAP — RFC 7252) in Swift. It is intended for Clients and Servers.
 This implementation provides the standard CoAP features (including Caching) along with the extensions:
 
-* Observe
-* Block transfer (Block1 and Block2)
-
-A short manual is provided below.
-Feedback is highly appreciated!
-
+* Observe (RFC 7641)
+* Block transfer — Block1 and Block2 (RFC 7959)
 
 Want an Objective-C implementation? Checkout [iCoAP](https://github.com/stuffrabbit/iCoAP).
+
+## NRB-Tech fork
+
+This fork of [stuffrabbit/SwiftCoAP](https://github.com/stuffrabbit/SwiftCoAP) modernises the library for current Swift toolchains and adds a DTLS transport so it can be used for CoAPS (RFC 7252 §9).
+
+Highlights:
+
+* **Swift Package Manager.** A `Package.swift` at the repo root exposes the `SwiftCoAP` library, targeting iOS 17+, macOS 14+, visionOS 1+, tvOS 17+, and watchOS 10+. The legacy `SwiftCoAP_Library` folder and the Objective-C bridging header are gone; [CocoaAsyncSocket](https://github.com/robbiehanson/CocoaAsyncSocket) is now a normal SPM dependency.
+* **Swift 6 / strict concurrency.** `Package.swift` uses `swift-tools-version: 6.0`. Public types are `public` and annotated `Sendable` (or `@unchecked Sendable`) where safe so the library plays nicely with actor-isolated callers.
+* **Pluggable transport layer.** The transport is now a small protocol, `SCCoAPTransportLayerProtocol`, defined in `Sources/SwiftCoAP/Transport/CoAPTransport.swift`. `SCClient` exposes a `setTransport(_:)` hook so callers can swap between UDP and DTLS (or any custom transport) at runtime.
+* **New DTLS transport for CoAPS.** `SCCoAPDTLSTransport` (in `Sources/SwiftCoAP/Transport/DTLSTransport.swift`) is built on Apple's Network.framework (`NWConnection` with `.dtls`). It supports both PSK and certificate credentials, plus an optional trust evaluator, giving you a batteries-included CoAPS client on Apple platforms.
+* **UDP transport cleanup.** `SCCoAPUDPTransport` (in `Sources/SwiftCoAP/Transport/UDPTransport.swift`) now surfaces the underlying socket error via `SCCoAPTransportLayerError.setupError` instead of swallowing failures as a generic boolean.
+* **Tests + lint.** A lightweight XCTest target covers message encoding, and the fork ships its own `.swiftlint.yml` for library-level style.
 
 Getting Started
 =====
 
-###The Files:
-* Copy all files included in the `SwiftCoAP_Library` folder to your Xcode project
-* Make sure to add `GCDAsyncUdpSocket.h` to your Objective-C Bridging-File, as this project uses the Objective-C-Library CocoaAsyncSocket for UDP communication
+### Installation (Swift Package Manager)
 
-###The Code
+Add the package to your project:
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/NRB-Tech/SwiftCoAP.git", branch: "spm-refactor")
+]
+```
+
+Then depend on the `SwiftCoAP` product from your target:
+
+```swift
+.target(
+    name: "YourApp",
+    dependencies: [
+        .product(name: "SwiftCoAP", package: "SwiftCoAP")
+    ]
+)
+```
+
+In source files, `import SwiftCoAP`. CocoaAsyncSocket is transitively pulled in.
+
+### The Code
 
 This section gives you an impression on how to use the provided data structures.
 
@@ -77,6 +102,24 @@ coapClient.httpProxyingData = ("localhost", 5683)
 The Options of the CoAP-Message are sent in the HTTP-Header. It is required that the Proxy returns the CoAP-Type in the Header of HTTP-Response as well. The respective Header-Field is `COAP_TYPE`.
 The Request-URI has the following Format: `http://proxyHost:proxyPort/coapHost:coapPort`
 An Example: Sending your message to the CoAP-Server `coap.me` with the Port `5683` via a HTTP-Proxy located at `localhost:9292`, lets the SwiftCoAP library compose the follwoing Request-URI: `http://localhost:9292/coap.me:5683`
+
+##### CoAPS via DTLS
+
+Use `SCCoAPDTLSTransport` to speak `coaps://`. It accepts either PSK or certificate credentials:
+
+```swift
+let transport = SCCoAPDTLSTransport(
+    credentials: .psk(
+        identity: Data("cali.test.nrf91".utf8),
+        key: Data(base64Encoded: "LmZvcm5pdW0=")!
+    )
+)
+let client = SCClient(delegate: self, transportLayerObject: transport)
+// ...build SCMessage m as usual...
+client.sendCoAPMessage(m, hostName: "californium.eclipseprojects.io", port: 5684)
+```
+
+For certificate mode, pass a `SecIdentity` via `.certificate(_:)`. An optional `trustEvaluator` closure lets you override the default system trust evaluation for development servers.
 
 ##### Custom Transport Layer Functionality
 

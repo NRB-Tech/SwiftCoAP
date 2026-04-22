@@ -23,16 +23,11 @@ public final class SCCoAPUDPTransport: NSObject, @unchecked Sendable {
         super.init()
     }
 
-    private func setUpUdpSocket() -> Bool {
+    private func setUpUdpSocket() throws {
         let socket = GCDAsyncUdpSocket(delegate: self, delegateQueue: DispatchQueue.main)
-        do {
-            try socket.bind(toPort: port)
-            try socket.beginReceiving()
-        } catch {
-            return false
-        }
+        try socket.bind(toPort: port)
+        try socket.beginReceiving()
         udpSocket = socket
-        return true
     }
 }
 
@@ -49,10 +44,15 @@ extension SCCoAPUDPTransport: SCCoAPTransportLayerProtocol {
     }
 
     public func startListening() throws {
-        if udpSocket == nil && !setUpUdpSocket() {
+        guard udpSocket == nil else { return }
+        do {
+            try setUpUdpSocket()
+        } catch {
             udpSocket?.close()
             udpSocket = nil
-            throw SCCoAPTransportLayerError.setupError(errorDescription: "Failed to setup UDP socket")
+            throw SCCoAPTransportLayerError.setupError(
+                errorDescription: "Failed to set up UDP socket: \(error.localizedDescription)"
+            )
         }
     }
 }
